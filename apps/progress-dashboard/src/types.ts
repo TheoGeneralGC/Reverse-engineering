@@ -1,0 +1,13 @@
+export type Phase = 'candidate' | 'observed' | 'specified' | 'in progress' | 'implemented' | 'verified' | 'blocked' | 'unknown';
+export type View = 'overview' | 'features' | 'evidence' | 'activity';
+export type Scenario = { id: string; featureIds: string[]; given: string; expected: string; requirements: string[]; status: string };
+export type Reference = { path: string; documentId: string | null; kind: string };
+export type Feature = { id: string; name: string; phase: Phase; recordedStatus: string; gaps: string; originalRefs: Reference[]; replicaRefs: Reference[]; acceptanceRef: string; scenarios: Scenario[]; warnings: string[] };
+export type Document = { id: string; path: string; title: string; kind: string; modifiedAt: string; evidenceIds: string[]; content?: string };
+export type CheckCase = { name: string; passed: boolean; steps: number; expectedSteps: number; evidenceId: string | null; complete: boolean; equalityEligible: boolean; missingSections: string[]; pageErrorCount: number; sourceStable: boolean | null };
+export type Run = { id: string; checkedAt: string; passed: boolean; cases: CheckCase[]; caseCount: number; passedCases: number; steps: number; expectedSteps: number; incompleteCases: number; stateAssertions: { total: number; passed: number }; sourceStable: boolean | null; skippedCount: number; limits: string[] };
+export type Counts = Record<Phase, number>;
+export type Project = { id: string; name: string; description: string; target: { desktopVersion: string | null; webBuild: string | null; originalUrl: string | null }; appUrl: string | null; inventoryPath: string; inventoryUpdatedAt: string; updatedAt: string; revision: string; counts: Counts; features: Feature[]; acceptance: Scenario[]; runs: Run[]; documents: Document[]; checks: { api: { passed: number; total: number } | null; web: { passed: number; total: number } | null }; statusDocumentId: string | null; evidenceCount: number; warnings: string[]; completionRule: string };
+export type Snapshot = { projectId: string; capturedAt: string; revision: string; total: number; counts: Counts; changes: { id: string; from: string; to: string }[] };
+export type Workspace = { generatedAt: string; refreshSeconds: number; repository: string; projects: Project[]; warnings: string[]; history: Snapshot[] };
+export type Detail = { kind: 'feature' | 'document' | 'run'; id: string; back?: string } | null;
