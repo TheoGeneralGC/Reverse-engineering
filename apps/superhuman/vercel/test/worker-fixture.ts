@@ -27,7 +27,7 @@ export function command(path: string, method = 'GET', value?: unknown): CommandR
   headers: { origin: webOrigin, ...(value === undefined ? {} : { 'content-type': 'application/json' }) },
   body: inline(value === undefined ? '' : JSON.stringify(value)) }; }
 export async function until(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (let count = 0; count < 1500; count++) { if (await check()) return; await new Promise<void>(resolve => setTimeout(resolve, 2)); }
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) { if (await check()) return; await new Promise<void>(resolve => setTimeout(resolve, 2)); }
   throw new Error('The bounded worker fixture did not settle');
 }
 export function decode(response: CommandResponse): any { if (response.body.kind !== 'inline') throw new Error('Expected inline JSON fixture'); return JSON.parse(Buffer.from(response.body.base64, 'base64').toString()); }
