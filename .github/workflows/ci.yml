@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/superhuman/vercel/package-lock.json
+            apps/superhuman/collector-vercel/package-lock.json
+      - run: npm run setup:superhuman
+      - run: npm run verify
+        env:
+          TEST_OPTIONS: --test-shard=${{ matrix.shard }}/3 --test-concurrency=4
+          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+          TMPDIR: /dev/shm # most time goes to temporary SQLite databases that wait for the disk

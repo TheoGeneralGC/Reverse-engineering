@@ -257,8 +257,8 @@ The API binds to 127.0.0.1:3001 and stores state in the ignored
 `.local/superhuman/mail.sqlite` database. Stop with Ctrl+C.
 
 `npm run build:superhuman` checks frontend types and builds the browser client.
-`npm run test:superhuman` runs backend persistence/integration, frontend state
-tests and the collector suite.
+`npm run test:superhuman` runs the API, web, collector and Vercel runtime tests.
+`npm run verify` does both, as CI does.
 See [browser scenarios](research/scenarios/README.md) for REA interaction checks.
 
 The current implementation is an incomplete development version. It includes

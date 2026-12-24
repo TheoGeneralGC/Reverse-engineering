@@ -7,8 +7,8 @@ import { registerHooks, stripTypeScriptTypes } from 'node:module';
 
 // Reuse only this repository's actual-App setup prefix. None of its existing
 // test declarations is imported or registered by the synthetic fixture URL.
-const fixtureURL = new URL('./draft-transitions.test.ts?selection-highlight-fixture', import.meta.url);
-const originalFixture = readFileSync(new URL('./draft-transitions.test.ts', import.meta.url), 'utf8');
+const fixtureURL = new URL('./draft-transitions.ts?selection-highlight-fixture', import.meta.url);
+const originalFixture = readFileSync(new URL('./draft-transitions.ts', import.meta.url), 'utf8');
 const boundary = originalFixture.indexOf('\ntest('); assert(boundary > 0);
 const prefix = originalFixture.slice(0, boundary); assert(!prefix.includes('\ntest('));
 const source = stripTypeScriptTypes(prefix + '\nexport {mount,act,window};', { mode: 'strip' });

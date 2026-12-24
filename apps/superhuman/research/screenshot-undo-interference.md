@@ -47,7 +47,7 @@ configuration.
 
 ## Offline positive and negative controls
 
-`web/test/draft-transitions.test.ts` loads the actual React App and local editor
+`web/test/draft-transitions.ts` loads the actual React App and local editor
 with jsdom and mocked fetch responses. It compiles the project's TSX through its
 installed Vite transformer. No provider, Chrome, original account, screenshot
 capture or external resource is accessed. Both controls start from an empty draft,
@@ -67,7 +67,7 @@ with Enter, wait through autosave, invoke Meta+z, and wait through another autos
 Run only these controls from the monorepo root:
 
 ```sh
-node --experimental-strip-types --test --test-name-pattern='actual keyboard|negative control' apps/superhuman/web/test/draft-transitions.test.ts
+node --experimental-strip-types --test --test-name-pattern='actual keyboard|negative control' apps/superhuman/web/test/draft-transitions.ts
 ```
 
 The paired result reproduces a concrete mechanism while holding the App,
