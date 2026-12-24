@@ -1,4 +1,4 @@
-import '../../api/test/archive-network-deny.ts';
+import { allowLoopbackRequests } from '../../api/test/archive-network-deny.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,6 +8,8 @@ import { DurableCommandLog } from '../src/command-log.ts';
 import { LoopbackCoreAdapter } from '../src/core-adapter.ts';
 import { NativeControl } from './control-sql-fixture.ts';
 import { CALENDAR_REQUEST_SCOPES } from '../../api/src/google-scopes.ts';
+
+allowLoopbackRequests();
 
 test('current hosted Actor and full Core finish fictional incremental Calendar consent atomically without changing Gmail', { timeout: 15_000 }, async () => {
   const databasePath = ':memory:', namespace = 'calendar-callback-fictional', webOrigin = 'https://calendar.example.test';

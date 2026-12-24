@@ -24,7 +24,7 @@ const request = (path = '/api/fixture/native'): CommandRequest => ({ method: 'PO
 function fixture(mode = 'normal', exitDelay = false) {
   const directory = mkdtempSync(join(tmpdir(), 'rea-core-thread-')), databasePath = join(directory, 'effects.sqlite');
   const configuration = { namespace, databaseUrl: databasePath, authToken: 'synthetic-only', journalMode: 'verify-managed-wal' as const, env: { DATABASE_PATH: databasePath, TEST_DIRECTORY: directory, TEST_MODE: mode, TEST_EXIT_DELAY: String(exitDelay) } };
-  const effects = () => { if (!existsSync(databasePath)) return []; const db = new DatabaseSync(databasePath, { readOnly: true }); try { return db.prepare('SELECT kind FROM effects ORDER BY rowid').all().map(r => String(r.kind)); } finally { db.close(); } };
+  const effects = () => { if (!existsSync(databasePath)) return []; const db = new DatabaseSync(databasePath, { readOnly: true, timeout: 5000 }); try { return db.prepare('SELECT kind FROM effects ORDER BY rowid').all().map(r => String(r.kind)); } finally { db.close(); } };
   return { directory, configuration, effects, release() { writeFileSync(join(directory, 'release'), 'synthetic'); }, cleanup() { rmSync(directory, { recursive: true, force: true }); } };
 }
 function parentContext(gate: Promise<void> = Promise.resolve()) {

@@ -8,7 +8,10 @@ Origin: https://github.com/TheoGeneralGC/Reverse-engineering
 
 ## Tooling
 
-Use Node 24.22.1 (or another runtime supported by REA), then `npm ci`.
+Use Node 24.22.1 (or another runtime supported by REA), then `npm run setup:superhuman`.
+It installs the root workspaces and the two Vercel packages that keep their own lockfile.
+`npm run verify` type-checks and builds Superhuman and runs all its tests with
+fake providers and temporary databases; CI runs the same command.
 `npm run rea -- --help` invokes the locked official `rea-agents` package.
 The launcher can also use Codex's existing bundled Node when the shell's Node
 is unsupported. Set `REA_NODE_BINARY` to override its runtime selection.
