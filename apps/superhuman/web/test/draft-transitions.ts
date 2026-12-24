@@ -1,5 +1,6 @@
 import{createHash}from'node:crypto';
-import { after,test } from 'node:test';
+import { after } from 'node:test';
+import { test } from './part.ts';
 import assert from 'node:assert/strict';
 import { readFileSync,readdirSync } from 'node:fs';
 import { fileURLToPath,pathToFileURL } from 'node:url';

@@ -15,7 +15,10 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -28,3 +31,5 @@ jobs:
             apps/superhuman/collector-vercel/package-lock.json
       - run: npm run setup:superhuman
       - run: npm run verify
+        env:
+          TEST_OPTIONS: --test-shard=${{ matrix.shard }}/3 --test-concurrency=4

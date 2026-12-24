@@ -60,7 +60,7 @@ existing original records and historical receipts are not rewritten by setup.
 
 Acceptance coverage is in `test/reminder-projection-integration.test.ts`, the
 factory encoded-Subject/return/restart cases, existing H7 worker/App suites, and
-browser hydration/editor/switch/retry cases in `web/test/draft-transitions.test.ts`.
+browser hydration/editor/switch/retry cases in `web/test/draft-transitions.ts`.
 Actual browser rendering against the original and owned-provider acceptance
 remain separate evidence requirements.
 

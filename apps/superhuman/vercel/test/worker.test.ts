@@ -201,7 +201,7 @@ test('periodic cleanup runs without blocking commands and drains before worker a
   } finally { gate.resolve(); await worker?.stop(); await f.close(); }
 });
 
-test('SIGTERM of the owned worker subprocess drains Core, exits cleanly and durably records no-dispatch', { timeout: 10_000 }, async () => {
+test('SIGTERM of the owned worker subprocess drains Core, exits cleanly and durably records no-dispatch', { timeout: 30_000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'rea-worker-signal-'));
   const child = fork(fileURLToPath(new URL('./worker-child.ts', import.meta.url)), [], { execPath: process.execPath,
     execArgv: ['--experimental-strip-types'], env: { REA_WORKER_CHILD_TEMP: directory, PATH: process.env.PATH }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });

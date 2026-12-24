@@ -51,7 +51,7 @@ Delivery uses a separate send-in-progress lock beginning before the save request
 The composer, recipients, attachments and draft actions remain locked until save
 and dispatch finish. Account switching also locks the composer, saves its current
 snapshot before changing preferences, and retains it if either request fails.
-`test/draft-transitions.test.ts` renders the actual App with synthetic fetch
+`test/draft-transitions.ts` renders the actual App with synthetic fetch
 responses to hold and fail these requests; it never contacts an email service.
 
 After a dispatch error, the client reads `GET /api/drafts/:id`. A pending delivery
