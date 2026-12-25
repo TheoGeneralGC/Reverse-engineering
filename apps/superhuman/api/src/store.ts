@@ -5,7 +5,7 @@ import {generatedHash,generatedScopeValid,type GeneratedPublicationScope,type Dr
 import type { KeyedDeliveryIdentity, KeyedDeliveryObserver } from './keyed-delivery-hooks.ts';
 import { initializeSplitHeaders, refreshSplitHeaders } from './split-inbox-headers.ts';
 import { DatabaseSync } from 'node:sqlite';
-import { assertSqlDatabase, type SqlDatabase, type SqlDatabaseFactory } from './sql-database.ts';
+import { assertSqlDatabase, type SqlDatabase, type SqlDatabaseFactory, type SqlStatement } from './sql-database.ts';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -161,6 +161,10 @@ export class Store {
   private assertDraftMutable(draft: Draft) { if (draft.artifactSendId || draft.composerSendId || this.artifactDeliveryId(draft.id) || this.composerDeliveryId(draft.id)) throw new HttpError(409, 'A reviewed artifact delivery cannot be edited or reused', 'artifact_delivery_locked'); }
 
   db: SqlDatabase;
+  // Preparing this statement compiles every trigger on records, over half the cost of a thread
+  // write. Only the default database keeps it: an injected one may bind statements to a transaction.
+  private recordUpsert?: SqlStatement;
+  private readonly keepsRecordUpsert: boolean;
   readonly ordinaryActions:OrdinaryActionGuard;
   constructor(path: string, seed = true, options: { databaseFactory?: SqlDatabaseFactory; ownerLiveness?: StoreOwnerLiveness } = {}) {
     if (!options || typeof options !== 'object' || Array.isArray(options) ||
@@ -171,6 +175,7 @@ export class Store {
     }
     this.ownerLivenessCheck = options.ownerLiveness;
     const factory = options.databaseFactory;
+    this.keepsRecordUpsert = !factory;
     if (factory) {
       if (typeof path !== 'string' || !path.trim()) throw new TypeError('An injected database requires an explicit path');
       const supplied = factory(path);
@@ -216,7 +221,9 @@ export class Store {
     if (draftHooked) this.db.exec('SAVEPOINT provider_draft_record_write');
     try {
       if (draftHooked && !this.deliveryWriteDepth) for (const hook of this.draftLifecycleHooks) hook.beforeWrite?.(oldDraft, data as Draft, {lane:'authored'});
-      this.db.prepare('INSERT INTO records(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data').run(kind, id, JSON.stringify(data));
+      const upsert = this.recordUpsert ?? this.db.prepare('INSERT INTO records(kind,id,data) VALUES(?,?,?) ON CONFLICT(kind,id) DO UPDATE SET data=excluded.data');
+      if (this.keepsRecordUpsert) this.recordUpsert = upsert;
+      upsert.run(kind, id, JSON.stringify(data));
       if (draftHooked) { for (const hook of this.draftLifecycleHooks) hook.written?.(oldDraft, data as Draft, {lane:'authored'});this.ordinaryActions.assertDraft(oldDraft,this.required<Draft>('draft',id)); this.db.exec('RELEASE provider_draft_record_write'); }
       if(kind==='thread'&&!this.reminderProjectionDepth)for(const hook of this.reminderHooks)hook.threadWritten?.(oldThread,data as Thread);
       if(accountHooked){for(const hook of this.reminderHooks)hook.accountWritten?.(oldAccount,data as Account);this.db.exec('RELEASE reminder_account_write')}

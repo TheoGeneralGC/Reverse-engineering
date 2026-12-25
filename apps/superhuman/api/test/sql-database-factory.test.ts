@@ -24,6 +24,17 @@ test('the default Store remains the native Node database with protected file per
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test('record writes obey a trigger added after the first write and continue after a refused one', () => {
+  const store = new Store(':memory:', false);
+  try {
+    store.put('fixture', 'one', { value: 1 });
+    store.db.exec("CREATE TRIGGER refuse BEFORE UPDATE ON records WHEN NEW.kind='fixture' BEGIN SELECT RAISE(ABORT,'refused'); END");
+    assert.throws(() => store.put('fixture', 'one', { value: 2 }), /refused/); assert.deepEqual(store.get('fixture', 'one'), { value: 1 });
+    store.put('fixture', 'two', { value: 2 }); store.db.exec('DROP TRIGGER refuse');
+    store.put('fixture', 'one', { value: 3 }); assert.deepEqual(store.list('fixture'), [{ value: 3 }, { value: 2 }]);
+  } finally { store.close(); }
+});
+
 test('an explicit factory receives its exact path and does not create or chmod a local fallback', () => {
   const directory = temporary(), path = join(directory, 'must-not-exist', 'mail.sqlite');
   const memory = new DatabaseSync(':memory:'); let calls = 0;
