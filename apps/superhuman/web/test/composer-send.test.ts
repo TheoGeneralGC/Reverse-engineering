@@ -43,3 +43,13 @@ test('a scheduled keyed intent binds its canonical time and server cancellation 
 test('past scheduling and substituted scheduled acceptance never produce a fresh retry',async()=>{
  let posts=0;const model=createComposerSend({accountId:draft.accountId,draftId:draft.id,storage:memory(),uuid:()=> 'scheduled-key',pollMs:0,request:async(_path,body:any,method='GET')=>{if(method==='GET')return snapshot();posts++;return snapshot({...queued(body.clientRequestId),mode:'scheduled',scheduledAt:'2026-11-03T17:00:00.000Z'},false)}});model.resume(false);await model.send(draft,'2026-10-27T12:00:00Z');assert.equal(posts,0);await model.send(draft,'2026-11-02T17:00:00Z');assert.equal(posts,1);assert.equal(model.getSnapshot().unknown,true);await model.send(draft,'2026-11-04T17:00:00Z');assert.equal(posts,1);model.dispose();
 });
+
+test('Undo during a status check stops that check and still cancels the queued email',async()=>{
+ let op:DraftSendOperation=queued(),held=false,aborted=false;const posts:string[]=[];
+ const model=createComposerSend({accountId:draft.accountId,draftId:draft.id,storage:memory(),sendRequestId:'key-1',uuid:()=> 'undo-key',pollMs:0,request:async(path,_body,method='GET',options)=>{
+  if(method==='POST'){posts.push(path);op={...op,state:'cancelled',revision:1,cancelledAt:now,cancelledFromRevision:0};return{...snapshot(op),canCancel:false,cancellation:{id:'cancel-receipt',operationId:op.id,accountId:draft.accountId,draftId:draft.id,clientRequestId:'undo-key',createdAt:now}}}
+  if(!held)return snapshot(op);return new Promise((_resolve,reject)=>options!.signal!.addEventListener('abort',()=>{aborted=true;reject(Error('aborted'))}));
+ }});model.resume(false);await model.load();held=true;const check=model.load();assert.equal(model.getSnapshot().loading,true);
+ const undone=await model.cancel();assert.equal(undone?.operation?.state,'cancelled');assert.deepEqual(posts,['/draft-send-operations/operation-0/cancel']);assert.equal(aborted,true);assert.equal(await check,null);
+ const state=model.getSnapshot();assert.equal(state.loading,false);assert.equal(state.cancelling,false);assert.equal(state.cancelUnknown,false);assert.equal(state.error,'');model.dispose();
+});
