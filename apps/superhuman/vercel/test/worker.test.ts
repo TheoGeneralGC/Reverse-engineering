@@ -185,6 +185,21 @@ test('expired dirty authority keeps a new healthy worker in standby without cons
   } finally { await worker?.stop(); await f.close(); }
 });
 
+test('a control database outage delays the worker instead of ending its ownership', async () => {
+  const f = await openWorkerFixture({ overrides: { providerDraftAutomatic: false } }), execute = f.sql.execute.bind(f.sql), transaction = f.sql.transaction.bind(f.sql);
+  const lines: string[] = []; let worker: MailWorkerRuntime | undefined, refused = 0;
+  try {
+    worker = await MailWorkerRuntime.start({ authority: f.authority, log: f.log, actorId: 'outage-worker', deploymentId: 'outage-deployment', createCore: f.createCore,
+      healthPort: 0, healthHost: '127.0.0.1', pollMs: 2, heartbeatMs: 5, failureLogger: line => lines.push(line) });
+    await until(() => worker!.state === 'active'); await f.log.enqueue({ id: 'waiting', namespace: workerNamespace, request: command('/api/health') });
+    const offline = async () => { refused++; throw new TypeError('fetch failed'); };
+    f.sql.execute = offline; f.sql.transaction = offline; await until(() => refused >= 5); f.sql.execute = execute; f.sql.transaction = transaction;
+    await until(async () => (await f.log.readResult(workerNamespace, 'waiting'))?.state === 'completed'); assert.equal(worker.state, 'active'); assert.equal(f.cores.length, 1);
+    assert.equal(lines.length, 1); assert.equal(JSON.parse(lines[0]).event, 'mail_worker_retry');
+    await worker.stop(); assert.equal((await f.authority.current())?.state, 'quiesced');
+  } finally { f.sql.execute = execute; f.sql.transaction = transaction; await worker?.stop().catch(() => {}); await f.close(); }
+});
+
 test('periodic cleanup runs without blocking commands and drains before worker authority is released', async () => {
   const f = await openWorkerFixture({ overrides: { providerDraftAutomatic: false } });
   const gate = deferred(); let calls = 0, worker: MailWorkerRuntime | undefined;

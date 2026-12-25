@@ -49,7 +49,7 @@ export class AiDraftSendService {
       this.drafts.chat.transaction(() => {
         const operation = this.raw(String(row.id)); const draft = this.store.get<Draft>('draft', operation.draftId);
         const attempt = operation.deliveryAttemptId ? this.store.get<DeliveryAttempt>('delivery', operation.deliveryAttemptId) : undefined;
-        if(draft&&store.trackingNeverIssued(draft,{artifactOperationId:operation.id})){store.holdTrackedDelivery(draft.id,{artifactOperationId:operation.id});return;}
+        if(draft&&!store.trackingDamaged(draft,{artifactOperationId:operation.id})&&store.trackingNeverIssued(draft,{artifactOperationId:operation.id})){store.holdTrackedDelivery(draft.id,{artifactOperationId:operation.id});return;}
         if (draft?.status === 'sent' && draft.accountId === operation.accountId && draft.artifactSendId === operation.id && draft.deliveryAttemptId === operation.deliveryAttemptId && attempt?.draftId === draft.id && attempt.status === 'sent' && draft.providerMessageId && draft.providerMessageId === attempt.providerMessageId) {
           this.save({ ...operation, state: 'sent', confirmedAt: attempt.completedAt ?? new Date(this.now()).toISOString(), providerMessageId: draft.providerMessageId, error: null });
         } else {

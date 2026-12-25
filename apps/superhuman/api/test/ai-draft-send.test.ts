@@ -58,6 +58,11 @@ test('live second owner cannot steal a queued claim; dead-owner recovery never a
 });
 
 
+test('dead-owner recovery ends a queued Send with a damaged tracking record as not dispatched instead of failing to start',async()=>{
+ const f=fixture();try{const operation=f.app.aiSend.submit(f.preview.id,f.request).snapshot.operation!;assert.equal(f.app.store.db.prepare("UPDATE tracking_delivery_bindings SET data=json_set(data,'$.phase','confirmed') WHERE operation_id=?").run(operation.id).changes,1);
+  const replacement=new AiDraftSendService(f.app.store,f.app.aiChat.drafts,f.app.google,Date.now,()=>false);try{assert.equal(replacement.get(f.scope,f.preview.id).operation?.state,'not_dispatched');let calls=0;await replacement.execute(operation.id,async()=>{calls++;});assert.equal(calls,0);}finally{await replacement.close();}}finally{await f.app.close();}
+});
+
 test('closing a queued owner permits honest same-process recovery without auto-enqueue', async()=>{
  const f=fixture();try{const operation=f.app.aiSend.submit(f.preview.id,f.request).snapshot.operation!;await f.app.aiSend.close();const replacement=new AiDraftSendService(f.app.store,f.app.aiChat.drafts,f.app.google);try{assert.equal(replacement.get(f.scope,f.preview.id).operation?.state,'not_dispatched');let calls=0;await replacement.execute(operation.id,async()=>{calls++;});assert.equal(calls,0);}finally{await replacement.close();}}finally{await f.app.close();}
 });

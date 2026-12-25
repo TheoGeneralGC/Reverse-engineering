@@ -126,6 +126,10 @@ export class DurableCommandLog {
     if (response && row.response_hash !== hash(response)) throw new CommandLogError('worker_command_corrupt', 503);
     return { id: id(row.id), sequence: integer(Number(row.seq), 1, Number.MAX_SAFE_INTEGER), state: state as CommandState, ...(response ? { response } : {}) };
   }
+  /** A plain read, so an idle poll opens no write transaction and risks no commit. */
+  async hasQueued(): Promise<boolean> {
+    return (await this.sql.execute("SELECT 1 AS waiting FROM runtime_commands WHERE namespace=? AND state='queued' LIMIT 1", [this.namespace])).rows.length > 0;
+  }
   async claimNext(lease: ActorLease): Promise<ClaimedCommand | null> {
     if (lease.namespace !== this.namespace) invalid();
     return this.sql.transaction(async transaction => {

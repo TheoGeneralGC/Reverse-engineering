@@ -16,6 +16,13 @@ export class ActorAuthorityError extends Error {
   readonly code: string;
   constructor(code = 'actor_authority_lost') { super('The mail worker is unavailable.'); this.code = code; }
 }
+const refusedCodes = new Set(['SQLITE_BUSY', 'SQLITE_LOCKED', 'STREAM_EXPIRED', 'TRANSACTION_CLOSED', 'HRANA_CLOSED_ERROR', 'SERVER_ERROR']);
+/** True only when the driver proves that a control transaction did not commit, so
+ * its owner may repeat it. A lost commit acknowledgement has a control_ code and
+ * anything unrecognized stays fatal. */
+export function controlUnchanged(error: unknown): boolean {
+  return error instanceof TypeError ? error.message === 'fetch failed' : error instanceof Error && refusedCodes.has(String((error as { code?: unknown }).code));
+}
 export function controlName(value: unknown): string {
   if (typeof value !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value)) throw new TypeError('Invalid worker identity');
   return value;

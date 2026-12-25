@@ -11,7 +11,7 @@ import { PrivateBodyTransport } from './blob-transport.ts';
 import { VercelPrivateBlobStore } from './vercel-blob-sdk.ts';
 import { ThreadedCoreAdapter } from './core-thread.ts';
 import { loadTrackingRuntimeConfiguration } from '../../api/src/tracking-runtime-config.ts';
-import { CoreStartupDiagnostic, reportWorkerFailure, type WorkerFailurePhase } from './startup-diagnostic.ts';
+import { CoreStartupDiagnostic, reportWorkerFailure, safeWorkerErrorCode, type WorkerFailurePhase } from './startup-diagnostic.ts';
 
 export type WorkerConfiguration = Readonly<{ namespace: string; webOrigin: string; databaseUrl: string; databaseToken: string; controlUrl: string; controlToken: string;
   journalMode: 'verify-managed-wal'; storeId: string; deploymentId: string; actorId: string; healthPort: number; pollMs: number; acquireMs: number; heartbeatMs: number }>;
@@ -89,8 +89,11 @@ export class MailWorkerRuntime {
     return new Promise<void>(resolve => { const timer = setTimeout(() => { this.wake = undefined; resolve(); }, milliseconds);
       this.wake = () => { clearTimeout(timer); this.wake = undefined; resolve(); }; });
   }
+  private reportRetry(error: unknown): void {
+    try { (this.options.failureLogger ?? (line => console.error(line)))(JSON.stringify({ event: 'mail_worker_retry', phase: this.failurePhase, code: safeWorkerErrorCode(error) })); } catch {}
+  }
   private async loop(): Promise<void> {
-    let nextHeartbeat = Date.now(), nextHousekeeping = Date.now() + (this.options.housekeepingMs ?? 60_000);
+    let refused = 0, nextHeartbeat = Date.now(), nextHousekeeping = Date.now() + (this.options.housekeepingMs ?? 60_000);
     try {
       while (!this.stopping) {
         if (!this.actor) {
@@ -104,7 +107,6 @@ export class MailWorkerRuntime {
         }
         if (this.stopping) break;
         if (this.actor.state !== 'active') throw this.actor.failureError();
-        if (Date.now() >= nextHeartbeat) { this.failurePhase = 'heartbeat'; await this.actor.heartbeat(); nextHeartbeat = Date.now() + (this.options.heartbeatMs ?? 10_000); }
         if (this.options.housekeeping && !this.housekeeping && Date.now() >= nextHousekeeping) {
           nextHousekeeping = Date.now() + (this.options.housekeepingMs ?? 60_000);
           // Cleanup owns its durable releasing marker. Failure retains quota and
@@ -113,7 +115,16 @@ export class MailWorkerRuntime {
           const work = this.actor.context.runNative(this.options.housekeeping).then(() => {}, () => {}).finally(() => { if (this.housekeeping === work) this.housekeeping = undefined; });
           this.housekeeping = work;
         }
-        this.failurePhase = 'pump'; await this.actor.pumpOnce(); await this.pause(this.options.pollMs ?? 100);
+        try {
+          if (Date.now() >= nextHeartbeat) { this.failurePhase = 'heartbeat'; await this.actor.heartbeat(); nextHeartbeat = Date.now() + (this.options.heartbeatMs ?? 10_000); }
+          this.failurePhase = 'pump'; await this.actor.pumpOnce(); refused = 0;
+        } catch (error) {
+          // Still active means that the control call changed nothing. No other worker can
+          // take ownership meanwhile, so wait for the database instead of giving it up.
+          if (this.actor.state !== 'active') throw error;
+          if (!refused++) this.reportRetry(error);
+        }
+        const poll = this.options.pollMs ?? 100; await this.pause(Math.max(poll, refused && Math.min(poll * 2 ** Math.min(refused, 12), 5000)));
       }
       this.failurePhase = 'drain'; this.phase = 'draining'; if (this.actor) await this.actor.close(); this.phase = 'stopped';
     } catch (error) {
