@@ -1756,3 +1756,13 @@ for(const branch of ['reservation','selection'] as const)test('IU01 '+branch+' r
  try{await act(async()=>root.render(createElement(Probe)));await act(async()=>owner.trash([undefined],undefined,{isCurrent:()=>true,onAccepted:()=>calls.push('accepted')}));assert.deepEqual(calls,[branch==='reservation'?'reserveDismissal':'settleSelection']);const following=admission.reserve('demo').run(async()=>{follower++});void following.catch(()=>{});assert.equal(follower,0,'The following action waits while target resolution is pending');await act(async()=>{held.reject(Error('Synthetic '+branch+' resolution failed'));for(let n=0;n<8;n++)await Promise.resolve()});assert.equal(follower,1,'Target failure must release the account seat rather than starve following work');await following;assert.equal(window.localStorage.getItem('rea:trash-actions:v1:demo'),null);assert.equal(transports,0);assert.deepEqual(presentations,[]);assert.deepEqual(calls,[branch==='reservation'?'reserveDismissal':'settleSelection']);assert.equal(owner.status,null);
  }finally{admission.dispose();await act(async()=>root.unmount());host.remove();globalThis.fetch=priorFetch}
 });
+
+for(const kind of['archive','trash']as const)test('a reload keeps 200 finished '+kind+' requests from blocking the next one, on the same conversation too',async()=>{
+ const suffix=kind==='trash'?'/trash-actions':'/actions',key='rea:'+kind+'-actions:v1:demo',done:string[]=[];let rows:any[]=[];
+ const open=async(preserveStorage:boolean)=>{rows=[row('one',1),row('two',2)];return mount('',{compose:false,preserveStorage,readPage:()=>thinPage(rows),providerRequest:r=>{if(!r.path.endsWith(suffix))return undefined;const id=tfPostId(r);done.push(id);rows=rows.filter(t=>t.id!==id);return response(kind==='trash'?tfTrashAck(r):doneAck(r))}})};
+ const press=(app:Awaited<ReturnType<typeof open>>)=>kind==='trash'?tfHash():app.key('e');
+ const first=await open(false);try{await press(first);assert.deepEqual(done.splice(0),['one'])}finally{await first.close()}
+ const journal=JSON.parse(window.localStorage.getItem(key)!),record=journal.records[0];
+ journal.records=Array.from({length:200},(_,n)=>{const identity={clientRequestId:crypto.randomUUID(),threadId:n===199?'one':'old-'+n};return{...record,intent:{...record.intent,...identity},receipt:{...record.receipt,...identity}}});window.localStorage.setItem(key,JSON.stringify(journal));
+ const second=await open(true);try{assert.equal(second.host.querySelector('.archive-status,.trash-status')?.textContent,undefined);await press(second);await press(second);assert.deepEqual(done,['one','two']);assert.equal(second.host.querySelector('.archive-status,.trash-status')?.textContent,undefined)}finally{await second.close()}
+});

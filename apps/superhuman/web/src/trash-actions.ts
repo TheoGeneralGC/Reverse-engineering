@@ -72,6 +72,8 @@ export function decodeTrashResult(raw: unknown, intent: TrashIntent, acceptedKey
   return { ...raw, receipt: r, undo: u } as TrashResult;
 }
 
+/** The server's last verdict counts after a reload too: a confirmed, unlocked request is finished. */
+export const trashPending = (r: TrashRecord) => !terminal(r.phase) && r.receipt?.state !== 'confirmed' || !!r.receipt?.locked;
 /** Content-free local keys plus transient admission; ambiguous dispatch is never replayed. */
 export function createTrashQueue(accountId: string, options: {
   storage: Storage; transport: Transport; admission?: ActionAdmission;
@@ -98,7 +100,7 @@ export function createTrashQueue(accountId: string, options: {
     options.storage.setItem(key, raw);
   };
   const trySave = () => { try { save(); } catch { /* Keep known observations in this live owner. */ } };
-  const removable = (r: TrashRecord) => terminal(r.phase) && !r.receipt?.locked && (!r.undoDispatch || r.undoDispatch.state === 'settled') && (!r.undo || terminal(r.undo.state));
+  const removable = (r: TrashRecord) => !trashPending(r) && (!r.undoDispatch || r.undoDispatch.state === 'settled') && (!r.undo || terminal(r.undo.state));
   try {
     const raw = options.storage.getItem(key);
     if (raw !== null) {

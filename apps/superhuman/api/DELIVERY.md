@@ -34,8 +34,9 @@ starts authentication. Server shutdown waits for owned work before closing SQLit
 5. Exactly one header with the exact opaque value exists on exactly one distinct
    candidate, and the bounded candidate scan completes.
 
-The bound is two list pages of 25 entries, at most 50 distinct candidate metadata
-reads plus one profile read. Existing Gmail GET pacing and bounded retries apply.
+The bound is two list pages of 25 entries. If more messages followed, the same
+bound applies once more to the first hour after the attempt, so at most 100
+distinct candidate metadata reads plus one profile read. Existing Gmail GET pacing and bounded retries apply.
 Duplicate list IDs count once. Two distinct marker matches stop the scan and
 remain ambiguous. An unchecked next page, malformed/unavailable candidate, account
 mismatch, missing marker, duplicate marker headers, or provider read failure leaves
