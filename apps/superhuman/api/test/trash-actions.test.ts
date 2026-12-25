@@ -64,3 +64,14 @@ test('batched summary matches scalar under an unknown Trash lock but grants no f
   const later=await http(f.app,'POST','/api/threads/t/trash-actions',{version:1,action:'trash',accountId:'a',accountVersion:basis.accountVersion,expectedSourceVersion:basis.sourceVersion,clientRequestId:randomUUID()});assert.equal(later.status,200);assert.equal(later.body.receipt.state,'refused');assert.equal(later.body.receipt.native.issuePossible,false);assert.equal(later.body.receipt.undoId,null);assert.equal(f.modifies,1);
   assert.deepEqual(f.app.store.required<Thread>('thread','t'),threadBefore);assert.deepEqual(f.app.store.db.prepare('SELECT * FROM undo').all(),undoBefore);assert.deepEqual(f.app.store.db.prepare('SELECT * FROM trash_action_operations WHERE request_id=?').get(original.clientRequestId),ownedBefore);assert.equal(f.app.trashActions.get('t','a',original.accountVersion,original.clientRequestId).receipt.locked,true);
  }finally{await f.close()}});
+
+test('one damaged Trash or Archive record refuses drafts of its own conversation only',async()=>{
+ for(const [table,data,ownRefused] of [['trash_action_operations',"json_set(data,'$.reason','damaged')",true],['trash_action_operations',"json_set(data,'$.stage','unknown')",true],['archive_action_operations',"'{'",false]] as const){const f=fixture({demo:true});try{
+  if(table==='trash_action_operations')await f.app.trashActions.trash('t',f.request());else{const b=verifiedActionBasis(f.app.store,'t','a')!;assert.equal((await http(f.app,'POST','/api/threads/t/actions',{action:'archive',accountId:'a',accountVersion:b.accountVersion,expectedSourceVersion:b.sourceVersion,clientRequestId:randomUUID()})).status,200)}
+  assert.equal(f.app.store.db.prepare(`UPDATE ${table} SET data=${data}`).run().changes,1);
+  const save=(threadId:string)=>f.app.store.saveDraft({accountId:'a',threadId,to:'',body:'fictional'});
+  const other=save('u');assert.equal(f.app.store.saveDraft({id:other.id,body:'fictional edit'}).body,'fictional edit');
+  if(ownRefused)assert.throws(()=>save('t'),(e:any)=>e.code==='trash_corrupt');else assert.ok(save('t'));
+ }finally{await f.close()}}
+});
+test('a badly encoded address is a refused request, not a server error',async()=>{const f=fixture();try{for(const [method,path] of [['GET','/api/threads/%E0%A4%A'],['POST','/api/threads/%ZZ/actions'],['GET','/api/accounts/%ff/sync'],['GET','/api/drafts/%C3%28']] as const){const r=await http(f.app,method,path,method==='POST'?{action:'star'}:undefined);assert.equal(r.status,400,path);assert.equal(r.body.error.code,'invalid_path')}}finally{await f.close()}});

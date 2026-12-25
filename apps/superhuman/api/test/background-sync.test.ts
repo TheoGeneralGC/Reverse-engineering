@@ -116,6 +116,16 @@ test('background sync deduplicates active slices and skips accounts with due aut
   } finally { gate.resolve(); await app.close(); }
 });
 
+test('a scheduled draft that keeps being refused delays its account import only briefly', async () => {
+  const clock = new Clock(); const app = createApp({ databasePath: ':memory:', env: { ...environment, DATABASE_PATH: ':memory:' }, scheduler: clock }); const owner = account(app); let calls = 0, attempts = 0;
+  app.google.sync = async () => { calls++; return result(); }; app.providerDrafts.checkBeforeDelivery = async () => { attempts++; throw new HttpError(409, 'Synthetic lasting conflict', 'provider_draft_remote_conflict'); };
+  try {
+    const draft = app.store.saveDraft({ accountId: owner.id, to: 'approved@example.test', status: 'scheduled', scheduledAt: new Date(clock.now()).toISOString() });
+    await clock.advance(30_000); assert.equal(calls, 0); assert.ok(attempts >= 1); assert.equal(app.store.required<Draft>('draft', draft.id).status, 'scheduled');
+    await clock.advance(90_000); assert.ok(calls >= 2, `Expected imports to resume, saw ${calls}`); assert.equal(app.store.required<Draft>('draft', draft.id).status, 'scheduled');
+  } finally { await app.close(); }
+});
+
 test('a slow import and queued snooze wake on account A do not delay scheduled delivery on account B', async () => {
   const clock = new Clock(); const app = createApp({ databasePath: ':memory:', env: { ...environment, DATABASE_PATH: ':memory:' }, scheduler: clock, runJobs: false }); const a = account(app); const b = account(app, 'b');
   const gate = deferred(); const entered = deferred(); const bSent = deferred(); const sent: string[] = [];

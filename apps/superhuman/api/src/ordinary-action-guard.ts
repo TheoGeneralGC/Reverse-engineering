@@ -15,9 +15,9 @@ export class OrdinaryActionGuard{
  readonly store:Store;
  constructor(store:Store){this.store=store}
  private table(name:string){return !!this.store.db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name)}
- private locks(threadId?:string):Lock[]{
+ private locks(threadId?:string,kinds:readonly OrdinaryOwner['kind'][]=['archive','trash']):Lock[]{
   const out:Lock[]=[];
-  for(const kind of ['archive','trash'] as const){const table=kind==='archive'?'archive_action_operations':'trash_action_operations';if(!this.table(table))continue;
+  for(const kind of kinds){const table=kind==='archive'?'archive_action_operations':'trash_action_operations';if(!this.table(table))continue;
    const rows=threadId===undefined?this.store.db.prepare(`SELECT * FROM ${table}`).all():this.store.db.prepare(`SELECT * FROM ${table} WHERE thread_id=?`).all(threadId);
    for(const row of rows){let r:any;try{r=JSON.parse(String(row.data))}catch{trashFail('trash_corrupt',500)}
     if(!r||kind==='trash'&&(!['accepted','prepared','issued','confirmed','unknown','refused'].includes(r.stage)||r.revision!==row.revision||r.sequence!==row.sequence||r.fingerprint!==trashRequestFingerprint(r.threadId,r.request)||r.undo?.request.clientRequestId!==(row.undo_request_id??undefined))||trashHash(r)!==row.integrity||r.threadId!==row.thread_id||r.request?.accountId!==row.account_id||r.request?.accountVersion!==row.account_version||r.request?.clientRequestId!==row.request_id)trashFail('trash_corrupt',500);
@@ -35,9 +35,9 @@ export class OrdinaryActionGuard{
  registerObservationProducer(){const mint=(threadId:string,value:Thread|null)=>{const permit={};this.observations.set(permit,{threadId,fingerprint:trashHash(value)});return permit};return{publish:(thread:Thread)=>mint(thread.id,thread),missing:(threadId:string)=>mint(threadId,null)}}
  assertAvailable(threadId:string){if(this.locks(threadId).some(l=>l.locked&&!this.owns(l)))throw new HttpError(409,'A conversation action is unconfirmed','ordinary_action_locked')}
  assertTrashAvailable(threadId:string){if(this.locks(threadId).some(l=>l.kind==='trash'&&l.locked&&!this.owns(l)))throw new HttpError(409,'Trash owns this conversation until its outcome is known','ordinary_action_locked')}
- ownsTrashUndo(id:string){return this.locks().some(l=>l.kind==='trash'&&l.undoId===id)}
- assertUndo(id:string){const linked=this.locks().find(l=>l.kind==='trash'&&l.undoId===id);if(linked&&(!this.owns(linked)||!this.permits.some(p=>p.kind==='trash'&&p.key===linked.key&&p.integrity===linked.integrity&&['inverse','rollback'].includes(p.purpose??''))))throw new HttpError(409,'Use the scoped Trash Undo','trash_keyed_undo_required')}
- assertAccount(before:Account|undefined,next:Account|undefined){if(!before)return;if(next&&before.id===next.id&&before.provider===next.provider&&before.email.toLowerCase()===next.email.toLowerCase())return;if(this.locks().some(l=>l.kind==='trash'&&l.accountId===before.id&&l.locked&&!this.owns(l)))throw new HttpError(409,'An unresolved Trash operation owns this account identity','ordinary_action_locked')}
+ ownsTrashUndo(id:string){return this.locks(undefined,['trash']).some(l=>l.undoId===id)}
+ assertUndo(id:string){const linked=this.locks(undefined,['trash']).find(l=>l.undoId===id);if(linked&&(!this.owns(linked)||!this.permits.some(p=>p.kind==='trash'&&p.key===linked.key&&p.integrity===linked.integrity&&['inverse','rollback'].includes(p.purpose??''))))throw new HttpError(409,'Use the scoped Trash Undo','trash_keyed_undo_required')}
+ assertAccount(before:Account|undefined,next:Account|undefined){if(!before)return;if(next&&before.id===next.id&&before.provider===next.provider&&before.email.toLowerCase()===next.email.toLowerCase())return;if(this.locks(undefined,['trash']).some(l=>l.accountId===before.id&&l.locked&&!this.owns(l)))throw new HttpError(409,'An unresolved Trash operation owns this account identity','ordinary_action_locked')}
  assertThread(before:Thread|undefined,next:Thread|undefined,permit?:object){const observation=permit?this.observations.get(permit):undefined;if(permit)this.observations.delete(permit);if(observation&&observation.threadId===(next?.id??before?.id)&&observation.fingerprint===trashHash(next??null))return;const ids=new Set([before?.id,next?.id].filter((v):v is string=>!!v));for(const id of ids){if(!this.locks(id).some(l=>l.kind==='trash'&&l.locked&&!this.owns(l)))continue;const relevant=(t:Thread|undefined)=>t?{id:t.id,accountId:t.accountId,providerId:t.providerId,folder:t.folder,providerLabels:[...(t.providerLabels??[])].sort(),labels:[...t.labels].sort(),snoozedUntil:t.snoozedUntil,snoozeRetryAt:t.snoozeRetryAt,snoozeError:t.snoozeError,messages:t.messages.map(m=>({id:m.id,date:m.date,from:m.sender.email,to:m.to.map(p=>p.email),cc:m.cc?.map(p=>p.email),internetMessageId:m.internetMessageId,references:m.references,text:m.text,html:m.html,attachments:m.attachments}))}:null;
    if(trashHash(relevant(before))!==trashHash(relevant(next)))this.assertTrashAvailable(id);
   }}
@@ -48,9 +48,18 @@ export class OrdinaryActionGuard{
   if(next.status==='sent'&&['sending','delivery_unknown','delivery_held','sent'].includes(before.status)&&next.deliveryAttemptId&&next.providerMessageId){const a=this.store.get<DeliveryAttempt>('delivery',next.deliveryAttemptId);return !!a&&a.draftId===next.id&&a.status==='sent'&&a.providerMessageId===next.providerMessageId&&!!a.completedAt}
   return next.status==='delivery_unknown'&&['sending','delivery_unknown','delivery_held'].includes(before.status)||next.status==='delivery_held'&&['send_queued','scheduled','sending','delivery_held'].includes(before.status);
  }
- private assertDraftThread(threadId:string){if(this.locks(threadId).some(l=>l.kind==='trash'&&l.locked))throw new HttpError(409,'Trash owns this conversation until its outcome is known','ordinary_action_locked')}
- assertDraft(before:Draft|undefined,next:Draft){if(!this.locks().some(l=>l.kind==='trash'&&l.locked))return;if(this.safetySettlement(before,next))return;for(const scope of draftAffectedThreadIds(this.store,before,next))this.assertDraftThread(scope.threadId)}
- assertDraftActivation(draft:Draft){if(!this.locks().some(l=>l.kind==='trash'&&l.locked))return;for(const scope of draftAffectedThreadIds(this.store,undefined,draft))this.assertDraftThread(scope.threadId)}
+ /** Cheap test before the exact per-conversation check: may any Trash operation still own its
+  * conversation? It reads no record in full, so a damaged one cannot stop unrelated drafts. */
+ private trashMayOwn(...drafts:(Draft|undefined)[]){
+  if(!this.table('trash_action_operations'))return false;
+  for(const id of new Set(drafts.map(d=>d?.threadId)))if(id!==undefined&&this.locks(id,['trash']).some(l=>l.locked))return true;
+  return !!this.store.db.prepare(`SELECT 1 FROM trash_action_operations WHERE CASE WHEN NOT json_valid(data) THEN 1 ELSE
+   coalesce(json_extract(data,'$.stage') NOT IN('confirmed','refused'),1) OR json_extract(data,'$.stage')='refused' AND json_type(data,'$.undoId') IS NOT 'null'
+   OR json_type(data,'$.undo') IS 'object' AND coalesce(json_extract(data,'$.undo.stage') NOT IN('confirmed','refused'),1) END LIMIT 1`).get();
+ }
+ private assertDraftThread(threadId:string){if(this.locks(threadId,['trash']).some(l=>l.locked))throw new HttpError(409,'Trash owns this conversation until its outcome is known','ordinary_action_locked')}
+ assertDraft(before:Draft|undefined,next:Draft){if(!this.trashMayOwn(before,next))return;if(this.safetySettlement(before,next))return;for(const scope of draftAffectedThreadIds(this.store,before,next))this.assertDraftThread(scope.threadId)}
+ assertDraftActivation(draft:Draft){if(!this.trashMayOwn(draft))return;for(const scope of draftAffectedThreadIds(this.store,undefined,draft))this.assertDraftThread(scope.threadId)}
  assertDelivery(before:DeliveryAttempt|undefined,next:DeliveryAttempt){if(next.status==='dispatching'&&before?.status!=='dispatching'){const d=this.store.get<Draft>('draft',next.draftId);if(d)this.assertDraftActivation(d)}}
  assertGeneration(accountId:string,threadId:string){const t=this.store.get<Thread>('thread',threadId);if(t?.accountId===accountId)this.assertDraftThread(threadId)}
 }

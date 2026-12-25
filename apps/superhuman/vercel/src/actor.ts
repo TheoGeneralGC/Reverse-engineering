@@ -1,5 +1,5 @@
 import { safeWorkerErrorCode } from './startup-diagnostic.ts';
-import { ActorAuthority, ActorAuthorityError, type ActorLease } from './authority.ts';
+import { ActorAuthority, ActorAuthorityError, controlUnchanged, type ActorLease } from './authority.ts';
 import { DurableCommandLog, type ClaimedCommand, type CommandRequest, type CommandResponse } from './command-log.ts';
 
 export type ActorContext = Readonly<{
@@ -86,26 +86,27 @@ export class DurableCoreActor {
   get activeNative(): number { return this.native.size; }
   get state(): string { return this.phase; }
   /** Claims are ordered by durable acceptance sequence. Dispatch is concurrent:
-   * an awaiting model or held provider request must not block Undo/Stop/status. */
+   * an awaiting model or held provider request must not block Undo/Stop/status.
+   * A rejection with the actor still active changed nothing: call again later. */
   pumpOnce(): Promise<number> {
     if (this.pumping) return this.pumping;
     if (this.phase !== 'active') return Promise.resolve(0);
     const work = (async () => {
       let count = 0;
       while (this.phase === 'active' && this.requests.size < this.capacity) {
-        const command = await this.log.claimNext(this.context.lease);
+        const command = await this.log.hasQueued() ? await this.log.claimNext(this.context.lease) : null;
         if (!command) break;
         this.dispatch(command); count++;
       }
       return count;
-    })().catch(error => { this.revokeAuthority(error); throw error; }).finally(() => { if (this.pumping === work) this.pumping = undefined; });
+    })().catch(error => { if (!controlUnchanged(error)) this.revokeAuthority(error); throw error; }).finally(() => { if (this.pumping === work) this.pumping = undefined; });
     this.pumping = work; return work;
   }
   private dispatch(command: ClaimedCommand): void {
     const work = Promise.resolve().then(async () => {
       try { this.context.assertLocal(); const response = await this.core.dispatch(command.request, { id: command.id, sequence: command.sequence });
-        await this.log.complete(this.context.lease, command.id, response); }
-      catch { await this.log.markUncertain(this.context.lease, command.id); }
+        await this.record(() => this.log.complete(this.context.lease, command.id, response)); }
+      catch { await this.record(() => this.log.markUncertain(this.context.lease, command.id)); }
     }).catch(error => {
       // Persistence/authority failure must leave the existing claimed command
       // untouched. Never convert it to queued or manufacture another request.
@@ -113,10 +114,15 @@ export class DurableCoreActor {
     }).finally(() => { this.requests.delete(command.id); });
     this.requests.set(command.id, work);
   }
+  /** Repeat a refused receipt write for about 13 seconds; never repeat the command. */
+  private async record(write: () => Promise<void>): Promise<void> {
+    for (let wait = 50; ; wait *= 2) try { return await write(); }
+    catch (error) { if (!controlUnchanged(error) || wait > 10_000) throw error; await new Promise(resolve => setTimeout(resolve, wait)); }
+  }
   async heartbeat(): Promise<void> {
     if (!['active', 'draining'].includes(this.phase)) throw new ActorAuthorityError();
     try { await this.authority.heartbeat(this.context.lease); }
-    catch (error) { this.revokeAuthority(error); throw error; }
+    catch (error) { if (!controlUnchanged(error)) this.revokeAuthority(error); throw error; }
   }
   async waitForRequests(): Promise<void> {
     while (this.pumping || this.requests.size) {

@@ -234,7 +234,8 @@ export function createApp(options: { googleOAuthDiagnostic?: (entry: GoogleOAuth
       if (health?.requiresReconnect || (health?.nextSyncAt && Date.parse(health.nextSyncAt) > now)) continue;
       // Give due/soon-due authorized deliveries priority over another import
       // slice. Accounts remain independent even when one provider is slow.
-      if (store.list<Draft>('draft').some(draft => draft.accountId === account.id && draft.status === 'scheduled' && !draft.composerSendId && draft.scheduledAt && Date.parse(draft.scheduledAt) <= now + 15_000) || draftSend.hasDueScheduled(account.id,now+15_000)) continue;
+      // A draft that is still refused after a minute no longer holds the import back.
+      if (store.list<Draft>('draft').some(draft => draft.accountId === account.id && draft.status === 'scheduled' && !draft.composerSendId && draft.scheduledAt && Date.parse(draft.scheduledAt) <= now + 15_000 && Date.parse(draft.scheduledAt) > now - 60_000) || draftSend.hasDueScheduled(account.id,now+15_000)) continue;
       launched++; void requestSync(account.id).catch(() => {});
     }
     return launched;
@@ -350,6 +351,7 @@ export function createApp(options: { googleOAuthDiagnostic?: (entry: GoogleOAuth
     try {
       const url = new URL(request.url ?? '/', 'http://127.0.0.1');
       const path = url.pathname; const method = request.method;
+      try { decodeURIComponent(path); } catch { throw new HttpError(400, 'The address is not valid', 'invalid_path'); }
       if(path==='/api/reminder-actions'||path.startsWith('/api/reminder-actions/')||path==='/api/reminder-contexts'||/^\/api\/threads\/[^/]+\/reminder(?:\/native)?$/.test(path)){if(!reminderHttp)throw new HttpError(404,'Reminders not configured','reminder_not_found');const init:RequestInit&{duplex?:'half'}={method,headers:request.headers as HeadersInit};if(method!=='GET'&&method!=='HEAD'){init.body=Readable.toWeb(request) as ReadableStream<Uint8Array>;init.duplex='half'}const result=await reminderHttp.handle(new Request(new URL(request.url??'/', 'http://127.0.0.1'),init));response.writeHead(result.status,Object.fromEntries(result.headers));response.end(Buffer.from(await result.arrayBuffer()));return}
       if(path.startsWith('/api/auto-drafts/v2/')){if(!autoDraftGeneration)throw new HttpError(404,'Automatic draft generation is not configured','auto_draft_generation_not_found');const init:RequestInit&{duplex?:'half'}={method,headers:request.headers as HeadersInit};if(method!=='GET'&&method!=='HEAD'){init.body=Readable.toWeb(request) as ReadableStream<Uint8Array>;init.duplex='half'}const result=await autoDraftGeneration.handle(new Request(new URL(request.url??'/', 'http://127.0.0.1'),init));response.writeHead(result.status,Object.fromEntries(result.headers));response.end(Buffer.from(await result.arrayBuffer()));return}
       if(path.startsWith('/api/auto-drafts/')){

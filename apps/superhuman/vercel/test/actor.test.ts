@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { ActorAuthority, ActorAuthorityError, assertFenceRow, type ActorLease } from '../src/authority.ts';
 import { DurableCommandLog, CommandLogError, type CommandRequest, type CommandResponse } from '../src/command-log.ts';
 import { DurableCoreActor, type ActorCore } from '../src/actor.ts';
+import { ControlSqlError } from '../src/control-libsql.ts';
 import { NativeControl } from './control-sql-fixture.ts';
 
 const actualFetch = globalThis.fetch; let attempts = 0;
@@ -233,4 +234,35 @@ test('Blob authorization and command acceptance commit atomically; a duplicate n
     await assert.rejects(log.enqueue({ id: 'new-command', namespace, request: input }));
     assert.equal(await log.readResult(namespace, 'new-command'), null); assert.equal(calls, 3);
   } finally { await f.close(); }
+});
+
+test('a control call that failed before any commit keeps ownership, and the command still runs exactly once', async () => {
+  const f = await fixture(), execute = f.sql.execute.bind(f.sql), transaction = f.sql.transaction.bind(f.sql); let seen = 0, refusals = 2;
+  const offline = () => new TypeError('fetch failed'), busy = () => Object.assign(new Error('Synthetic lock'), { code: 'SQLITE_BUSY' });
+  try {
+    const actor = await DurableCoreActor.start({ authority: f.authority, log: f.log, actorId: 'steady-actor', deploymentId: 'deployment-one', createCore: async () => ({ ...await noopCore(), async dispatch() {
+      // The answer is ready but its first two writes are rolled back.
+      seen++; f.sql.transaction = work => transaction(async tx => { const value = await work(tx); if (refusals-- > 0) throw busy(); return value; });
+      return response({ ok: true }); } }) });
+    const failing = async (work: () => Promise<unknown>) => { await assert.rejects(work()); assert.equal(actor.state, 'active'); };
+    f.sql.execute = async () => { throw offline(); }; f.sql.transaction = async () => { throw offline(); };
+    await failing(() => actor.pumpOnce()); await failing(() => actor.heartbeat());
+    f.sql.execute = execute; f.sql.transaction = transaction; await f.enqueue('command', request('/api/send'));
+    // The claim itself is written and then rolled back.
+    f.sql.transaction = work => transaction(async tx => { await work(tx); throw busy(); });
+    await failing(() => actor.pumpOnce()); f.sql.transaction = transaction; assert.equal((await f.log.readResult(namespace, 'command'))?.state, 'queued'); assert.equal(seen, 0);
+    assert.equal(await actor.pumpOnce(), 1); await actor.waitForRequests(); assert.equal(refusals, -1); assert.equal((await f.log.readResult(namespace, 'command'))?.state, 'completed'); assert.equal(seen, 1);
+    f.sql.transaction = transaction; await actor.heartbeat(); await actor.close(); assert.equal((await f.authority.current())?.state, 'quiesced');
+  } finally { f.sql.execute = execute; f.sql.transaction = transaction; await f.close(); }
+});
+
+test('a lost commit acknowledgement still ends ownership', async () => {
+  for (const call of ['pumpOnce', 'heartbeat'] as const) {
+    const f = await fixture(), transaction = f.sql.transaction.bind(f.sql);
+    try {
+      const actor = await DurableCoreActor.start({ authority: f.authority, log: f.log, actorId: 'unsure-actor', deploymentId: 'deployment-one', createCore: noopCore });
+      await f.enqueue('command', request('/api/send')); f.sql.transaction = async work => { await transaction(work); throw new ControlSqlError('control_commit_uncertain'); };
+      await assert.rejects(actor[call]()); assert.equal(actor.state, 'uncertain');
+    } finally { f.sql.transaction = transaction; await f.close(); }
+  }
 });
