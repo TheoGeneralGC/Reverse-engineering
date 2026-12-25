@@ -43,3 +43,12 @@ test('same existing ingress expiry after a paused commit refuses continuation wi
  f.provider.timing.yieldSync=async()=>{if(++waits===1){assert.equal(f.store.db.isTransaction,false);paused.resolve();await release.promise}};
  try{const sync=f.provider.sync(account.id);void sync.catch(()=>{});await paused.promise;f.advance(120001);release.resolve();await assert.rejects(sync,error=>(error as {code?:string}).code==='google_ingress_stale');assert.deepEqual(f.calls,['labels']);assert.equal(f.store.list('label').length,1);assert.equal(f.store.db.prepare('SELECT lease_id FROM google_ingress_meta').get()!.lease_id,null)}finally{release.resolve();f.close()}
 });
+test('sync removes a label that Gmail no longer lists, but never one created meanwhile, a local one or another account’s',async()=>{
+ const f=fixture(),other='google:other',ids=()=>f.store.list<{id:string}>('label').map(l=>l.id).sort(),put=(id:string,accountId=account.id,providerId:string|undefined=id)=>f.store.put('label',accountId+':'+id,{id:accountId+':'+id,accountId,name:id,...(providerId?{providerId}:{})});
+ try{put('deleted-in-gmail');put('local','google:fixture','');put('deleted-in-gmail',other);const request=f.provider.request.bind(f.provider);let listing:unknown;
+  f.provider.request=async(id,path,...rest)=>{if(path.startsWith('history?'))return{historyId:'12'}as never;if(path!=='labels')return request(id,path,...rest);const result=listing??await request(id,path,...rest);put('created-meanwhile');return result as never};
+  for(listing of[{},{labels:[]}]){await f.provider.sync(account.id,{maxPages:1,pageSize:1});assert.ok(ids().includes(account.id+':deleted-in-gmail'))}
+  f.store.remove('label',account.id+':created-meanwhile');listing=undefined;await f.provider.sync(account.id,{maxPages:1,pageSize:1});
+  assert.deepEqual(ids(),[account.id+':created-meanwhile',account.id+':local',account.id+':one',account.id+':two',other+':deleted-in-gmail'].sort());
+ }finally{f.close()}
+});

@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {mailFetch} from './mail-fetch.ts';
 import type {ThreadSummary} from './api.ts';
 import {archiveBasis} from './archive-actions.ts';
-import {createTrashQueue,type TrashQueue,type TrashRecord,type TrashResult} from './trash-actions.ts';
+import {createTrashQueue,trashPending,type TrashQueue,type TrashRecord,type TrashResult} from './trash-actions.ts';
 import type {ActionAdmission,ActionTicket} from './action-admission.ts';
 import type {DismissalReservation} from './mailbox-list.ts';
 import type {OrdinaryNotice,NotificationState} from './notifications.ts';
@@ -11,7 +11,7 @@ import type {useDoneMotion} from './done-motion.tsx';
 
 type Props={currentNotice:()=>Readonly<NotificationState>|null;accountId:string|undefined;accountVersion:string|null;scope:string;admission:ActionAdmission;mailbox:ReturnType<typeof useMailbox>;motion:ReturnType<typeof useDoneMotion>;canLeave:(row:ThreadSummary)=>boolean;isTargetBlocked:(id:string)=>boolean;notify:(text:string)=>void;notifyOrdinary:(notice:OrdinaryNotice)=>void;refresh:()=>Promise<void>;captureUndoGuard:()=>()=>boolean};
 type Binding={scope:string;reservation:DismissalReservation|null;summary:ThreadSummary;projectionKey?:string;canProject?:()=>boolean;settled:boolean};
-const pending=(r:TrashRecord)=>['queued','issue-possible','pending','unknown'].includes(r.phase)||!!r.receipt?.locked||!!r.undoDispatch&&r.undoDispatch.state!=='settled';
+const pending=(r:TrashRecord)=>trashPending(r)||!!r.undoDispatch&&r.undoDispatch.state!=='settled';
 async function transport(path:string,body?:unknown,method?:string){const response=await mailFetch('/api'+path,{method:method??(body===undefined?'GET':'POST'),headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(65000),redirect:'error'});if(!response.ok)throw Error('Trash status is unavailable');return response.json()}
 
 /** Separate keyed Trash owner; no Archive receipt or legacy Undo is substituted. */

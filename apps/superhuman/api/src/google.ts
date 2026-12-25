@@ -379,8 +379,12 @@ export class GoogleProvider implements MailProvider {
   private async syncOwned(accountId:string,limits:SyncLimits,lease?:GoogleReadLease){
     const account = this.store.required<Account>('account', accountId);
     if (account.provider !== 'google') throw new HttpError(400, 'This account is a demo account');
+    const mirrored = this.store.list<Label>('label').filter(label => label.accountId === accountId && label.providerId).map(label => label.id);
     const labelsResponse = await this.syncRead(accountId,'labels',lease) as { labels?: { id: string; name: string; type: string; color?: { backgroundColor: string } }[] };
     for (const label of labelsResponse.labels ?? []) if (label.type === 'user') { this.syncUnit(lease,()=>this.store.put<Label>('label', `${accountId}:${label.id}`, { id: `${accountId}:${label.id}`, accountId, name: label.name, color: label.color?.backgroundColor, providerId: label.id })); await this.yieldSync(lease); }
+    // Gmail always lists its system labels, so an empty list proves nothing about a missing label.
+    if (labelsResponse.labels?.length) { const listed = new Set(labelsResponse.labels.map(label => `${accountId}:${label.id}`)), deleted = mirrored.filter(id => !listed.has(id));
+      if (deleted.length) this.syncUnit(lease,()=>{ for (const id of deleted) this.store.remove('label', id); }); }
     let state = this.store.get<SyncState>('sync', accountId) ?? await this.beginInitialSync(accountId,lease);
     let imported = 0; let pages = 0; let threadReads = 0;
     const configuredPages = Number(this.env.GMAIL_SYNC_PAGES_PER_RUN ?? 2);
@@ -591,9 +595,10 @@ export class GoogleProvider implements MailProvider {
       if (!profile || typeof profile.emailAddress !== 'string' || profile.emailAddress.toLowerCase() !== account.email.toLowerCase()) return unresolved('account_identity_unverified');
       // Gmail may replace the requested RFC Message-ID. Search only a bounded
       // recent Sent window, then prove identity using the opaque header value.
-      const after = Math.max(0, Math.floor(Date.parse(attempt.startedAt) / 1000) - 120); const seen = new Set<string>(); let pageToken: string | undefined;
-      for (let page = 0; page < 2; page++) {
-        const query = new URLSearchParams({ q: `after:${after}`, labelIds: 'SENT', includeSpamTrash: 'true', maxResults: '25', ...(pageToken ? { pageToken } : {}) });
+      const started = Math.floor(Date.parse(attempt.startedAt) / 1000); const after = Math.max(0, started - 120); const seen = new Set<string>();
+      // Gmail lists the newest first. When more than two pages followed, look once more in the first hour after the attempt.
+      for (const before of ['', ` before:${started + 3600}`]) { let pageToken: string | undefined; for (let page = 0; page < 2; page++) {
+        const query = new URLSearchParams({ q: `after:${after}${before}`, labelIds: 'SENT', includeSpamTrash: 'true', maxResults: '25', ...(pageToken ? { pageToken } : {}) });
         const result = await this.request(draft.accountId, `messages?${query}`) as { messages?: { id?: unknown }[]; nextPageToken?: unknown };
         if (!result || (result.messages !== undefined && !Array.isArray(result.messages)) || (result.messages?.length ?? 0) > 25 || (result.nextPageToken !== undefined && (typeof result.nextPageToken !== 'string' || !result.nextPageToken))) return unresolved('invalid_candidate');
         for (const candidate of result.messages ?? []) {
@@ -604,8 +609,9 @@ export class GoogleProvider implements MailProvider {
           if (metadata.markerMatches && metadata.identityValid) { matches.push({ id: candidate.id, internetMessageId: metadata.providerInternetMessageId }); if (matches.length > 1) return unresolved('multiple_marker_matches'); }
         }
         pageToken = result.nextPageToken as string | undefined;
+        if (!pageToken && before && !matches.length) break;
         if (!pageToken) return matches.length === 1 ? { found: true, matches: 1, scanComplete: true, scannedCandidates, reason: 'verified', providerMessageId: matches[0].id, providerInternetMessageId: matches[0].internetMessageId } : unresolved('no_marker_match', true);
-      }
+      } }
       return unresolved('scan_limit_reached');
     } catch { return unresolved('provider_read_failed'); }
   }
