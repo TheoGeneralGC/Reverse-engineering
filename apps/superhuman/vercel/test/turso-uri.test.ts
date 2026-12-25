@@ -10,10 +10,10 @@ after(() => { globalThis.fetch = originalFetch; assert.equal(calls, 0); });
 const token = 'fictional-not-a-token';
 const environment = { VERCEL_ENV: 'production', MAIL_RUNTIME_NAMESPACE: 'fictional-uri', WEB_ORIGIN: 'https://mail.example.test',
   CONTROL_TURSO_AUTH_TOKEN: token, MAIL_PRIVATE_BLOB_STORE_ID: 'store_AbCdEfGhIjKlMnOp' };
-const actualHost = 'rea-sh-control-prod-vercel-icfg-mep3wusxnomi9cohbuletwmw.aws-us-east-1.turso.io';
+const longRegionalHost = 'not-an-example-real-public-host-abc1abcdefgh2abcdefghijk.aws-us-east-1.turso.io';
 
 test('all three explicit primary validators accept plain and regional vendor DNS names without connecting', async () => {
-  for (const host of ['fictional.turso.io', 'fictional.aws-us-east-1.turso.io', actualHost, 'a.b.turso.io']) {
+  for (const host of ['fictional.turso.io', 'fictional.aws-us-east-1.turso.io', longRegionalHost, 'a.b.turso.io']) {
     for (const scheme of ['libsql', 'https']) {
       const url = `${scheme}://${host}`;
       assert.equal(typeof createLibsqlPrimaryFactory({ url, authToken: token }), 'function');

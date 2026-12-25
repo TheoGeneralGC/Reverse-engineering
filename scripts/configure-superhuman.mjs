@@ -25,9 +25,9 @@ for(let i=0;i<args.length;i++){
  }else if(args[i]==='--ai-workspace'){
   if(!args[i+1]||args[i+1].startsWith('--'))throw new Error('--ai-workspace requires an Anthropic workspace ID');aiWorkspace=args[++i].trim();if(!aiWorkspace)throw new Error('--ai-workspace requires an Anthropic workspace ID');aiRequested=true;
  }else if(args[i]==='--test-senders'){
-  if(!args[i+1])throw new Error('--test-senders requires comma-separated explicitly approved addresses');updates.APPROVED_TEST_SENDERS=args[++i];
+  if(!args[i+1]||args[i+1].startsWith('--'))throw new Error('--test-senders requires comma-separated explicitly approved addresses');updates.APPROVED_TEST_SENDERS=args[++i];
  }else if(args[i]==='--test-recipients'){
-  if(!args[i+1])throw new Error('--test-recipients requires comma-separated explicitly approved addresses');updates.APPROVED_TEST_RECIPIENTS=args[++i];
+  if(!args[i+1]||args[i+1].startsWith('--'))throw new Error('--test-recipients requires comma-separated explicitly approved addresses');updates.APPROVED_TEST_RECIPIENTS=args[++i];
  }else throw new Error('Unknown option; supported options are --google, --ai-provider, --model, --ai-key-file, --ai-workspace, --test-senders and --test-recipients');
 }
 if(aiRequested){
