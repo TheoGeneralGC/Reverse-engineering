@@ -15,6 +15,11 @@ test('plan-only rich mode cannot request mutation/sync and requires a reviewed n
   const verify = parseHarnessFlags(['--rich', '--verify', '--run-id', runId]); validateHarnessRequest(verify, '/accounts/id/sync', 'POST'); assert.throws(() => validateHarnessRequest(verify, '/drafts/id/send', 'POST'));
 });
 
+test('an empty or missing --run-id is refused instead of starting a new run, which could send a second email', () => {
+  for (const args of [['--send', '--run-id', ''], ['--send', '--run-id'], ['--run-id', '', '--send'], ['--run-id', '']]) assert.throws(() => parseHarnessFlags(args), /--run-id requires/);
+  assert.equal(parseHarnessFlags(['--send', '--run-id', runId]).runId, runId);
+});
+
 test('rich fixture is deterministic, sanitizer-stable, contains distinct MIME alternatives and exact tiny UTF-8 bytes', () => {
   assert.equal(richFixture(runId).fixtureHash, fixture.fixtureHash); assert.notEqual(richFixture(`${runId}-other`).fixtureHash, fixture.fixtureHash); assert.equal(sanitizeDraftHtml(fixture.html), fixture.html); assert.ok(fixture.body.includes(`REA-PLAIN-${runId}`)); assert.ok(fixture.html.includes(`REA-HTML-${runId}`)); assert.equal(fixture.body.includes(`REA-HTML-${runId}`), false); assert.equal(fixture.html.includes(`REA-PLAIN-${runId}`), false); assert.ok(fixture.attachment.bytes.length < 1024); assert.ok(fixture.attachment.bytes.toString('utf8').includes('café — 東京 😀')); assert.equal(fixture.hashes.attachment.length, 64);
 });

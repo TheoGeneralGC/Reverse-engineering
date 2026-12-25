@@ -93,6 +93,13 @@ function configFixture() {
   return { root, script, destination, key, run: (args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' }) };
 }
 
+test('local configuration helper refuses an option name as an approved address list and keeps the saved list', () => {
+  const f = configFixture(); try {
+    assert.equal(f.run(['--test-senders', 'approved@example.test', '--test-recipients', 'other@example.test']).status, 0); const saved = readFileSync(f.destination, 'utf8'); assert.match(saved, /^APPROVED_TEST_SENDERS="approved@example.test"$/m);
+    for (const args of [['--test-senders', '--test-recipients'], ['--test-recipients', '--test-senders'], ['--test-senders', '--test-recipients', 'other@example.test'], ['--test-senders']]) { const result = f.run(args); assert.equal(result.status, 1, args.join(' ')); assert.match(result.stderr, /requires comma-separated/); assert.equal(readFileSync(f.destination, 'utf8'), saved); }
+  } finally { rmSync(f.root, { recursive: true, force: true }); }
+});
+
 test('local configuration helper defaults to Claude, routes flags independent of order, and preserves Google import', () => {
   const f = configFixture(); try {
     const google = join(f.root, 'google.json'); writeFileSync(google, JSON.stringify({ web: { client_id: 'synthetic-id', client_secret: 'synthetic-secret' } }));

@@ -22,7 +22,7 @@ export function parseHarnessFlags(args) {
   else if (flag === '--verify') flags.verify = true;
   else if (flag === '--rich') flags.rich = true;
   else if (flag === '--plan-only') flags.planOnly = true;
-  else if (flag === '--run-id') flags.runId = args[++index] ?? '';
+  else if (flag === '--run-id') { flags.runId = args[++index] ?? ''; if (!flags.runId) throw new Error('--run-id requires the ID of a run'); }
   else if (flag === '--sync-passes') flags.syncPasses = integer(args[++index], 1, 5, flag);
   else if (flag === '--polls') flags.polls = integer(args[++index], 1, 5, flag);
   else if (flag === '--interval-ms') flags.intervalMs = integer(args[++index], 0, 10_000, flag);
